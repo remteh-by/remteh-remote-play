@@ -8,7 +8,7 @@ PRIVATE=DATA/'private'
 RUNTIME=DATA/'python'
 
 def main():
- parser=argparse.ArgumentParser();parser.add_argument('--build',type=int,default=29);parser.add_argument('--stage-only',action='store_true');parser.add_argument('--private-preview',action='store_true');parser.add_argument('--output-dir',type=Path);parser.add_argument('--no-install-deps',action='store_true');parser.add_argument('--runtime-dir',type=Path);args=parser.parse_args()
+ parser=argparse.ArgumentParser();parser.add_argument('--build',type=int,default=30);parser.add_argument('--stage-only',action='store_true');parser.add_argument('--private-preview',action='store_true');parser.add_argument('--output-dir',type=Path);parser.add_argument('--no-install-deps',action='store_true');parser.add_argument('--runtime-dir',type=Path);args=parser.parse_args()
  runtime=args.runtime_dir or RUNTIME
  if sys.platform!='darwin' or platform.machine()!='arm64':raise SystemExit('This package targets the current Apple Silicon Mac.')
  os.umask(0o077)
@@ -33,17 +33,18 @@ def main():
  subprocess.run(['clang','-Wall','-Wextra','-Werror','-O2','-fobjc-arc','-mmacosx-version-min=13.0','-c',str(ROOT/'desktop/macos/native-input.m'),'-o',str(mac_object)],check=True)
  subprocess.run(['clang','-dynamiclib','-undefined','dynamic_lookup','-mmacosx-version-min=13.0','-framework','Cocoa','-framework','ApplicationServices','-framework','GameController',str(native_object),str(mac_object),'-o',str(bridge)],check=True)
 
+ sdl_prefix=Path(os.environ.get('DECKIVO_TEST_SDL_PREFIX','/opt/homebrew/opt/sdl2'))
+ sdl2=sdl_prefix/'lib/libSDL2.dylib'
  command=[str(runtime/'bin/python'),'-m','PyInstaller','--noconfirm','--clean','--windowed',
      '--name','Deckivo','--osx-bundle-identifier','by.remteh.deckivo','--icon',str(icon),
      '--distpath',str(package/'frozen'),'--workpath',str(package/'work'),'--specpath',str(package),
      '--paths',str(shared),'--add-data',str(shared/'assets')+':assets',
-     '--add-binary','/opt/homebrew/opt/sdl2/lib/libSDL2.dylib:assets/macos',
+     '--add-binary',str(sdl2)+':assets/macos',
      '--add-binary',str(bridge)+':assets/macos',
-     '--add-data','/opt/homebrew/opt/sdl2/LICENSE.txt:licenses/SDL2',
+     '--add-data',str(sdl_prefix/'LICENSE.txt')+':licenses/SDL2',
      '--add-data',str(shared/'deckivo.svg')+':.','--add-data',str(ROOT/'LICENSES')+':licenses']
  # SDL2-compat loads SDL3 dynamically; otool/PyInstaller cannot discover it.
  # Keep both libraries adjacent so @loader_path resolves without Homebrew.
- sdl2=Path('/opt/homebrew/opt/sdl2/lib/libSDL2.dylib')
  if b'SDL2COMPAT_' in sdl2.read_bytes():
   sdl3=Path('/opt/homebrew/opt/sdl3/lib/libSDL3.dylib')
   if not sdl3.is_file():raise SystemExit('SDL2-compat requires SDL3 in the application bundle')

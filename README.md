@@ -5,6 +5,8 @@
 
 <p align="center"><a href="https://remteh-by.github.io/remteh-remote-play/">Explore Deckivo</a> · <a href="https://github.com/remteh-by/remteh-remote-play/releases/download/v0.8.13/Deckivo-Linux-0.8.13-b29-source.zip">Linux 0.8.13 b29</a> · <a href="https://github.com/remteh-by/remteh-remote-play/releases/download/v0.8.13/Deckivo-0.8.13-arm64.apk">Android 0.8.13</a> · <a href="https://github.com/remteh-by/remteh-remote-play/releases/download/v0.8.13/Deckivo-macos-0.8.13-b29.zip">macOS 0.8.13 b29</a> · <a href="docs/TESTED.md">Device tests</a> · <a href="#help-deckivo-grow">♥ Help Deckivo grow</a></p>
 
+**[Desktop preview 0.9.0 b30](https://github.com/remteh-by/remteh-remote-play/releases/tag/v0.9.0-desktop.1)** · macOS Apple Silicon package and Linux sources. Retry discovery in Connection check and watch what changes. Copy the status-only summary for support. This manual preview leaves Android, Windows and signed update feeds unchanged. [Support Deckivo on Ko-fi](https://ko-fi.com/pavelzayats).
+
 **Windows 11 x64 preview** · [Installation, PS5 pairing, controllers and troubleshooting (Русский)](docs/guides/windows-ru.md) · [Windows prerelease](https://github.com/remteh-by/remteh-remote-play/releases/tag/v0.9.0-windows-preview.5) · [Support Deckivo on Ko-fi](https://ko-fi.com/pavelzayats)
 
 [Download history and counting method](docs/DOWNLOADS.md).

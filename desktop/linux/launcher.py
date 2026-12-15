@@ -126,7 +126,7 @@ class Deckivo(QWidget):
             b.setCheckable(True);b.setChecked(index==self.page);b.setFixedSize(56,54)
             b.setToolTip(self.t(key));b.setAccessibleName(self.t(key));nav.addWidget(b);self.nav_buttons.append(b)
         nav.addStretch()
-        support=button('',self.support,'nav','heart');support.setToolTip(self.t('support'));support.setAccessibleName(self.t('support'));support.setFixedSize(56,50);nav.addWidget(support)
+        support=button('',self.support,'nav','heart');support.setToolTip(self.t('support')+' · Ko-fi');support.setAccessibleName(self.t('support')+' · Ko-fi');support.setFixedSize(56,50);nav.addWidget(support)
         about=button('',self.about,'nav','info');about.setAccessibleName(self.t('about'));about.setFixedSize(56,50);nav.addWidget(about)
         root.addWidget(rail)
         main=QVBoxLayout();main.setContentsMargins(28,22,28,16);main.setSpacing(17);root.addLayout(main,1)
@@ -144,6 +144,7 @@ class Deckivo(QWidget):
         footer=QHBoxLayout();footer.setSpacing(18)
         source='deckivo_macos' if sys.platform=='darwin' else 'deckivo_linux'
         links=((self.t('developer_credit'),'https://remteh.by/?utm_source='+source+'&amp;utm_medium=app&amp;utm_campaign=deckivo'),
+               ('♡ Ko-fi ↗','https://ko-fi.com/pavelzayats'),
                ('GitHub ↗','https://github.com/remteh-by/remteh-remote-play'))
         for text,url in links:
             link=QLabel('<a style="color:#B6C295;text-decoration:none" href="'+url+'">'+text+'</a>')
@@ -392,10 +393,68 @@ class Deckivo(QWidget):
             profile=PRESETS[self.preferences['quality']].name)
 
     def connection_diagnostics(self):
-        report=self.connection_snapshot()
-        language='ru' if self.effective_language()=='ru' else 'en'
-        text='\n\n'.join(str(index+1)+'. '+row[language]+' ['+row['status']+']' for index,row in enumerate(report['checks']))
-        QMessageBox.information(self,'Deckivo · Connection check',text)
+        from connection_diagnostics import connection_brief
+        ru=self.effective_language()=='ru'
+        language='ru' if ru else 'en'
+        title='Проверка соединения' if ru else 'Connection check'
+        first=self.connection_snapshot()
+        dialog=QDialog(self)
+        dialog.setWindowTitle('Deckivo · '+title)
+        dialog.resize(610,560)
+        main=QVBoxLayout(dialog)
+        viewport=QScrollArea()
+        viewport.setWidgetResizable(True)
+        body=QWidget()
+        content=QVBoxLayout(body)
+        summary=QLabel()
+        summary.setTextFormat(Qt.PlainText)
+        summary.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        details=QLabel()
+        details.setTextFormat(Qt.PlainText)
+        details.setWordWrap(True)
+        content.addWidget(summary)
+        content.addWidget(details)
+        content.addStretch()
+        viewport.setWidget(body)
+        main.addWidget(viewport)
+        note=QLabel('Изменения с открытия окна · в копии только статусы' if ru else
+                    'Changes since opening · only status labels are copied')
+        note.setWordWrap(True)
+        main.addWidget(note)
+        actions=QHBoxLayout()
+        main.addLayout(actions)
+        def render():
+            report=self.connection_snapshot()
+            brief=connection_brief(first,report,ru)
+            if summary.text()!=brief:summary.setText(brief)
+            rows=sorted(report['checks'],key=lambda row:row['status']=='observed')
+            text='\n\n'.join(row[language] for row in rows)
+            if details.text()!=text:details.setText(text)
+        def copy_status():
+            render()
+            QApplication.clipboard().setText(summary.text())
+            note.setText('Сводка скопирована без адреса и ключей' if ru else 'Status copied without address or keys')
+        def repeat():
+            self.refresh()
+            note.setText('Ожидаем результат опроса…' if ru else 'Waiting for console probe…')
+            retry.setEnabled(False)
+        def complete(*args):
+            if not retry.isEnabled() and not (self.probe and self.probe.isRunning()):
+                retry.setEnabled(True)
+                note.setText('Опрос завершён' if ru else 'Probe finished')
+            render()
+        retry=button('Повторить' if ru else 'Retry',repeat,'ghost')
+        actions.addWidget(retry)
+        actions.addWidget(button('Скопировать сводку' if ru else 'Copy status',copy_status,'ghost'))
+        actions.addWidget(button('Закрыть' if ru else 'Close',dialog.accept,'primary'))
+        timer=QTimer(dialog)
+        timer.timeout.connect(complete)
+        render()
+        timer.start(750)
+        try:dialog.exec_()
+        finally:
+            timer.stop()
+            dialog.deleteLater()
 
     def update_status(self,online,rtt):
         self.console_state=online if isinstance(online,str) else ('online' if online else 'offline')

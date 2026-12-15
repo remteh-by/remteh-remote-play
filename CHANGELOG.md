@@ -1,3 +1,7 @@
+# Desktop 0.9.0 b30 preview
+
+Connection check now follows the live dashboard, highlights status changes since opening, offers a retry and copies a summary built from fixed labels only. The footer links to Ko-fi. No changes to Android packages, Windows builds or signed update feeds.
+
 # 0.8.11 preview — 2026-11-07
 
 ## 0.8.13 preview
