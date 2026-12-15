@@ -7,6 +7,7 @@ on:
   schedule:
     - cron: "17 * * * *"
 permissions:
+  actions: read
   contents: read
   pages: write
   id-token: write
@@ -54,6 +55,24 @@ jobs:
       - uses: actions/upload-pages-artifact@v4
         with:
           path: build/site
+      - name: Verify Pages artifact availability before deploying
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          endpoint="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=github-pages"
+          for delay in 0 2 4 8 16 30; do
+            sleep "$delay"
+            if manifest=$(gh api "$endpoint"); then
+              if jq -e '.artifacts | length == 1 and (.[0] | .expired == false and .size_in_bytes > 0)' <<<"$manifest" >/dev/null; then
+                jq -c '.artifacts[0] | {id,name,size_in_bytes,digest}' <<<"$manifest"
+                exit 0
+              fi
+            fi
+          done
+          echo "::error::Expected one available github-pages artifact for run $GITHUB_RUN_ID"
+          exit 1
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4

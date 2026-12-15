@@ -88,13 +88,21 @@ def telemetry(value):
     return result
 
 
+def _history_average(value):
+    # None means no valid timing sample. Measured zero is a different result.
+    if type(value) in (int, float) and 0 <= value <= 300:
+        return round(value, 1)
+    return None
+
+
 def session_record(started_at, seconds, preset_index, metrics, reason):
     safe = telemetry(metrics)
+    elapsed = safe.get('elapsed_ms')
+    average = safe['frames'] * 1000 / elapsed if elapsed and 'frames' in safe else None
     return {'started_at': str(started_at)[:32], 'seconds': max(0, int(seconds)),
             'quality': max(0, min(len(PRESETS)-1, int(preset_index))),
             'frames': safe.get('frames', 0), 'decoder': safe.get('decoder', ''),
-            'average_decode_fps': round(safe.get('frames', 0) * 1000 /
-                                        max(1, safe.get('elapsed_ms', 0)), 1),
+            'average_decode_fps': _history_average(average),
             'reason': reason if reason in ('finished', 'error', 'cancelled', 'busy') else 'error'}
 
 
@@ -139,7 +147,6 @@ def history_records(value):
         clean=session_record(row['started_at'],row['seconds'],row['quality'],
                              {'frames':row['frames'],'decoder':row.get('decoder','')},
                              row.get('reason','error'))
-        average=row.get('average_decode_fps',0)
-        clean['average_decode_fps']=round(average,1) if type(average) in (int,float) and math.isfinite(average) and 0<=average<=300 else 0
+        clean['average_decode_fps'] = _history_average(row.get('average_decode_fps'))
         result.append(clean)
     return result

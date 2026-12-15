@@ -41,6 +41,18 @@ class SessionSafety(unittest.TestCase):
         self.assertEqual(record['average_decode_fps'],45)
         self.assertEqual(record['seconds'],20)
 
+    def test_missing_or_impossible_timing_stays_unknown_after_reloading(self):
+        for metrics in ({'frames':60}, {'frames':60, 'elapsed_ms':0},
+                        {'frames':60, 'elapsed_ms':1}, {'elapsed_ms':1000}):
+            with self.subTest(metrics=metrics):
+                row=session_record('sample', 1, 0, metrics, 'finished')
+                self.assertIsNone(row['average_decode_fps'])
+                self.assertEqual(history_records(json.loads(json.dumps([row]))),[row])
+        for frames in (0,60):
+            row=session_record('sample', 1, 0, {'frames':frames,'elapsed_ms':1000}, 'finished')
+            self.assertEqual(row['average_decode_fps'], frames)
+            self.assertEqual(history_records([row]),[row])
+
     def test_raw_error_text_is_not_exposed(self):
         self.assertEqual(log_stage('token=secret Session has quit: error'),'error')
         self.assertEqual(log_stage('token=secret'),'connecting')
