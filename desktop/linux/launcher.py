@@ -78,9 +78,6 @@ class Deckivo(QWidget):
         self.resize(1280,720);self.setMinimumSize(1000,650)
         self.pad=ControllerMonitor(self);self.pad.navigate.connect(self.navigate);self.pad.changed.connect(self.update_pad)
         self.socket=QLocalServer(self);self.socket_path=str(PRIVATE/'launcher.sock')
-        QLocalServer.removeServer(self.socket_path);self.socket.listen(self.socket_path)
-        if Path(self.socket_path).exists():Path(self.socket_path).chmod(0o600)
-        self.socket.newConnection.connect(self.accept_command)
         self.build()
         self.probe_timer=QTimer(self);self.probe_timer.timeout.connect(self.refresh);self.probe_timer.start(6000)
         self.watch=QTimer(self);self.watch.timeout.connect(self.tick);self.watch.start(1000)
@@ -102,6 +99,15 @@ class Deckivo(QWidget):
         # exception would destroy this half-built window before shutdown is
         # connected. The first event-loop turn runs only after main is ready.
         QTimer.singleShot(0,self.refresh)
+        QTimer.singleShot(0,self.listen_for_commands)
+
+    def listen_for_commands(self):
+        # Publish the socket only once the dashboard and its event loop are ready.
+        if self.is_closing:return
+        self.socket.newConnection.connect(self.accept_command)
+        QLocalServer.removeServer(self.socket_path)
+        if self.socket.listen(self.socket_path) and Path(self.socket_path).exists():
+            Path(self.socket_path).chmod(0o600)
 
     def t(self,key):
         from i18n import text
@@ -614,27 +620,35 @@ class Deckivo(QWidget):
 
     def accept_command(self):
         connection=self.socket.nextPendingConnection()
-        def read():
-            command=bytes(connection.readAll()).strip()
-            if command==b'play':response={'accepted':self.start()}
-            elif command==b'stop':self.stop();response={'accepted':True}
-            elif command==b'show':self.show_dashboard();response={'accepted':True}
-            elif command==b'status':response={'running':self.active(),'online':self.online,'version':VERSION,'build':BUILD,'state':self.phase,'metrics':self.metrics,'keyboard_mouse':self.preferences['keyboard_mouse'],'update':getattr(self,'update_message','')}
-            elif command in (b'keyboard_mouse_on',b'keyboard_mouse_off'):
-                allowed=not self.active() and not self.is_closing
-                if allowed:
-                    self.preferences['keyboard_mouse']=command==b'keyboard_mouse_on'
-                    private_json(CONFIG,self.preferences);self.build();self.refresh()
-                response={'accepted':allowed,'keyboard_mouse':self.preferences['keyboard_mouse']}
-            elif command==b'check_updates':
-                import update_ui
-                update_ui.check(self,True);response={'accepted':not self.active() and not self.is_closing}
-            elif command==b'quit':
-                response={'accepted':not self.active()}
-                if not self.active():QTimer.singleShot(0,self.close)
-            else:response={'error':'unknown_command'}
-            connection.write(json.dumps(response).encode()+b'\n');connection.flush();connection.disconnectFromServer()
-        connection.readyRead.connect(read);connection.disconnected.connect(connection.deleteLater)
+        if connection is None:return
+        connection.disconnected.connect(connection.deleteLater)
+        connection.readyRead.connect(self.read_command)
+        if connection.bytesAvailable():self.handle_command(connection)
+
+    def read_command(self):
+        connection=self.sender()
+        if connection is not None and connection.bytesAvailable():self.handle_command(connection)
+
+    def handle_command(self,connection):
+        command=bytes(connection.readAll()).strip()
+        if command==b'play':response={'accepted':self.start()}
+        elif command==b'stop':self.stop();response={'accepted':True}
+        elif command==b'show':self.show_dashboard();response={'accepted':True}
+        elif command==b'status':response={'running':self.active(),'online':self.online,'version':VERSION,'build':BUILD,'state':self.phase,'metrics':self.metrics,'keyboard_mouse':self.preferences['keyboard_mouse'],'update':getattr(self,'update_message','')}
+        elif command in (b'keyboard_mouse_on',b'keyboard_mouse_off'):
+            allowed=not self.active() and not self.is_closing
+            if allowed:
+                self.preferences['keyboard_mouse']=command==b'keyboard_mouse_on'
+                private_json(CONFIG,self.preferences);self.build();self.refresh()
+            response={'accepted':allowed,'keyboard_mouse':self.preferences['keyboard_mouse']}
+        elif command==b'check_updates':
+            import update_ui
+            update_ui.check(self,True);response={'accepted':not self.active() and not self.is_closing}
+        elif command==b'quit':
+            response={'accepted':not self.active()}
+            if not self.active():QTimer.singleShot(0,self.close)
+        else:response={'error':'unknown_command'}
+        connection.write(json.dumps(response).encode()+b'\n');connection.flush();connection.disconnectFromServer()
 
     def export_report(self):
         report=safe_report(self.phase,self.preferences,self.metrics,bool(self.pad.name) or self.metrics.get('exclusive',False),len(self.records))
