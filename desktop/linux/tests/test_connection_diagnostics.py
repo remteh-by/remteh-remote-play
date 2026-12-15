@@ -14,3 +14,18 @@ class ConnectionDiagnosticsTests(unittest.TestCase):
  def test_profile_is_allowlisted_and_missing_components_are_specific(self):
   facts=self.facts();facts.update(profile='private-value',paired=False,engine_present=False,probe_state='offline')
   report=summarize(**facts);self.assertNotIn('private-value',str(report));self.assertEqual(report['checks'][1]['status'],'missing');self.assertEqual(report['checks'][3]['status'],'missing');self.assertEqual(report['checks'][2]['status'],'not-observed')
+
+ def test_brief_accepts_only_known_labels_and_reports_status_changes(self):
+  from connection_diagnostics import connection_brief
+  old=summarize(**self.facts())
+  facts=self.facts()
+  facts.update(probe_age=80,decoder_active=True)
+  new=summarize(**facts)
+  new['host']='hidden-address'
+  new['checks'][0]['ru']='hidden-key'
+  new['checks'].append(dict(code='hidden-ID',status='observed'))
+  brief=connection_brief(old,new,True)
+  self.assertNotIn('hidden',brief)
+  self.assertIn('Ответ консоли · Обнаружено → Нет измерения',brief)
+  self.assertIn('Видеокадры · Нет измерения → Обнаружено',brief)
+  self.assertNotIn('→',connection_brief(old,old))

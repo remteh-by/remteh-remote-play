@@ -78,9 +78,6 @@ class Deckivo(QWidget):
         self.resize(1280,720);self.setMinimumSize(1000,650)
         self.pad=ControllerMonitor(self);self.pad.navigate.connect(self.navigate);self.pad.changed.connect(self.update_pad)
         self.socket=QLocalServer(self);self.socket_path=str(PRIVATE/'launcher.sock')
-        QLocalServer.removeServer(self.socket_path);self.socket.listen(self.socket_path)
-        if Path(self.socket_path).exists():Path(self.socket_path).chmod(0o600)
-        self.socket.newConnection.connect(self.accept_command)
         self.build()
         self.probe_timer=QTimer(self);self.probe_timer.timeout.connect(self.refresh);self.probe_timer.start(6000)
         self.watch=QTimer(self);self.watch.timeout.connect(self.tick);self.watch.start(1000)
@@ -102,6 +99,15 @@ class Deckivo(QWidget):
         # exception would destroy this half-built window before shutdown is
         # connected. The first event-loop turn runs only after main is ready.
         QTimer.singleShot(0,self.refresh)
+        QTimer.singleShot(0,self.listen_for_commands)
+
+    def listen_for_commands(self):
+        # Publish the socket only once the dashboard and its event loop are ready.
+        if self.is_closing:return
+        self.socket.newConnection.connect(self.accept_command)
+        QLocalServer.removeServer(self.socket_path)
+        if self.socket.listen(self.socket_path) and Path(self.socket_path).exists():
+            Path(self.socket_path).chmod(0o600)
 
     def t(self,key):
         from i18n import text
@@ -126,7 +132,7 @@ class Deckivo(QWidget):
             b.setCheckable(True);b.setChecked(index==self.page);b.setFixedSize(56,54)
             b.setToolTip(self.t(key));b.setAccessibleName(self.t(key));nav.addWidget(b);self.nav_buttons.append(b)
         nav.addStretch()
-        support=button('',self.support,'nav','heart');support.setToolTip(self.t('support'));support.setAccessibleName(self.t('support'));support.setFixedSize(56,50);nav.addWidget(support)
+        support=button('',self.support,'nav','heart');support.setToolTip(self.t('support')+' · Ko-fi');support.setAccessibleName(self.t('support')+' · Ko-fi');support.setFixedSize(56,50);nav.addWidget(support)
         about=button('',self.about,'nav','info');about.setAccessibleName(self.t('about'));about.setFixedSize(56,50);nav.addWidget(about)
         root.addWidget(rail)
         main=QVBoxLayout();main.setContentsMargins(28,22,28,16);main.setSpacing(17);root.addLayout(main,1)
@@ -144,6 +150,7 @@ class Deckivo(QWidget):
         footer=QHBoxLayout();footer.setSpacing(18)
         source='deckivo_macos' if sys.platform=='darwin' else 'deckivo_linux'
         links=((self.t('developer_credit'),'https://remteh.by/?utm_source='+source+'&amp;utm_medium=app&amp;utm_campaign=deckivo'),
+               ('♡ Ko-fi ↗','https://ko-fi.com/pavelzayats'),
                ('GitHub ↗','https://github.com/remteh-by/remteh-remote-play'))
         for text,url in links:
             link=QLabel('<a style="color:#B6C295;text-decoration:none" href="'+url+'">'+text+'</a>')
@@ -392,10 +399,68 @@ class Deckivo(QWidget):
             profile=PRESETS[self.preferences['quality']].name)
 
     def connection_diagnostics(self):
-        report=self.connection_snapshot()
-        language='ru' if self.effective_language()=='ru' else 'en'
-        text='\n\n'.join(str(index+1)+'. '+row[language]+' ['+row['status']+']' for index,row in enumerate(report['checks']))
-        QMessageBox.information(self,'Deckivo · Connection check',text)
+        from connection_diagnostics import connection_brief
+        ru=self.effective_language()=='ru'
+        language='ru' if ru else 'en'
+        title='Проверка соединения' if ru else 'Connection check'
+        first=self.connection_snapshot()
+        dialog=QDialog(self)
+        dialog.setWindowTitle('Deckivo · '+title)
+        dialog.resize(610,560)
+        main=QVBoxLayout(dialog)
+        viewport=QScrollArea()
+        viewport.setWidgetResizable(True)
+        body=QWidget()
+        content=QVBoxLayout(body)
+        summary=QLabel()
+        summary.setTextFormat(Qt.PlainText)
+        summary.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        details=QLabel()
+        details.setTextFormat(Qt.PlainText)
+        details.setWordWrap(True)
+        content.addWidget(summary)
+        content.addWidget(details)
+        content.addStretch()
+        viewport.setWidget(body)
+        main.addWidget(viewport)
+        note=QLabel('Изменения с открытия окна · в копии только статусы' if ru else
+                    'Changes since opening · only status labels are copied')
+        note.setWordWrap(True)
+        main.addWidget(note)
+        actions=QHBoxLayout()
+        main.addLayout(actions)
+        def render():
+            report=self.connection_snapshot()
+            brief=connection_brief(first,report,ru)
+            if summary.text()!=brief:summary.setText(brief)
+            rows=sorted(report['checks'],key=lambda row:row['status']=='observed')
+            text='\n\n'.join(row[language] for row in rows)
+            if details.text()!=text:details.setText(text)
+        def copy_status():
+            render()
+            QApplication.clipboard().setText(summary.text())
+            note.setText('Сводка скопирована без адреса и ключей' if ru else 'Status copied without address or keys')
+        def repeat():
+            self.refresh()
+            note.setText('Ожидаем результат опроса…' if ru else 'Waiting for console probe…')
+            retry.setEnabled(False)
+        def complete(*args):
+            if not retry.isEnabled() and not (self.probe and self.probe.isRunning()):
+                retry.setEnabled(True)
+                note.setText('Опрос завершён' if ru else 'Probe finished')
+            render()
+        retry=button('Повторить' if ru else 'Retry',repeat,'ghost')
+        actions.addWidget(retry)
+        actions.addWidget(button('Скопировать сводку' if ru else 'Copy status',copy_status,'ghost'))
+        actions.addWidget(button('Закрыть' if ru else 'Close',dialog.accept,'primary'))
+        timer=QTimer(dialog)
+        timer.timeout.connect(complete)
+        render()
+        timer.start(750)
+        try:dialog.exec_()
+        finally:
+            timer.stop()
+            dialog.deleteLater()
 
     def update_status(self,online,rtt):
         self.console_state=online if isinstance(online,str) else ('online' if online else 'offline')
@@ -555,27 +620,35 @@ class Deckivo(QWidget):
 
     def accept_command(self):
         connection=self.socket.nextPendingConnection()
-        def read():
-            command=bytes(connection.readAll()).strip()
-            if command==b'play':response={'accepted':self.start()}
-            elif command==b'stop':self.stop();response={'accepted':True}
-            elif command==b'show':self.show_dashboard();response={'accepted':True}
-            elif command==b'status':response={'running':self.active(),'online':self.online,'version':VERSION,'build':BUILD,'state':self.phase,'metrics':self.metrics,'keyboard_mouse':self.preferences['keyboard_mouse'],'update':getattr(self,'update_message','')}
-            elif command in (b'keyboard_mouse_on',b'keyboard_mouse_off'):
-                allowed=not self.active() and not self.is_closing
-                if allowed:
-                    self.preferences['keyboard_mouse']=command==b'keyboard_mouse_on'
-                    private_json(CONFIG,self.preferences);self.build();self.refresh()
-                response={'accepted':allowed,'keyboard_mouse':self.preferences['keyboard_mouse']}
-            elif command==b'check_updates':
-                import update_ui
-                update_ui.check(self,True);response={'accepted':not self.active() and not self.is_closing}
-            elif command==b'quit':
-                response={'accepted':not self.active()}
-                if not self.active():QTimer.singleShot(0,self.close)
-            else:response={'error':'unknown_command'}
-            connection.write(json.dumps(response).encode()+b'\n');connection.flush();connection.disconnectFromServer()
-        connection.readyRead.connect(read);connection.disconnected.connect(connection.deleteLater)
+        if connection is None:return
+        connection.disconnected.connect(connection.deleteLater)
+        connection.readyRead.connect(self.read_command)
+        if connection.bytesAvailable():self.handle_command(connection)
+
+    def read_command(self):
+        connection=self.sender()
+        if connection is not None and connection.bytesAvailable():self.handle_command(connection)
+
+    def handle_command(self,connection):
+        command=bytes(connection.readAll()).strip()
+        if command==b'play':response={'accepted':self.start()}
+        elif command==b'stop':self.stop();response={'accepted':True}
+        elif command==b'show':self.show_dashboard();response={'accepted':True}
+        elif command==b'status':response={'running':self.active(),'online':self.online,'version':VERSION,'build':BUILD,'state':self.phase,'metrics':self.metrics,'keyboard_mouse':self.preferences['keyboard_mouse'],'update':getattr(self,'update_message','')}
+        elif command in (b'keyboard_mouse_on',b'keyboard_mouse_off'):
+            allowed=not self.active() and not self.is_closing
+            if allowed:
+                self.preferences['keyboard_mouse']=command==b'keyboard_mouse_on'
+                private_json(CONFIG,self.preferences);self.build();self.refresh()
+            response={'accepted':allowed,'keyboard_mouse':self.preferences['keyboard_mouse']}
+        elif command==b'check_updates':
+            import update_ui
+            update_ui.check(self,True);response={'accepted':not self.active() and not self.is_closing}
+        elif command==b'quit':
+            response={'accepted':not self.active()}
+            if not self.active():QTimer.singleShot(0,self.close)
+        else:response={'error':'unknown_command'}
+        connection.write(json.dumps(response).encode()+b'\n');connection.flush();connection.disconnectFromServer()
 
     def export_report(self):
         report=safe_report(self.phase,self.preferences,self.metrics,bool(self.pad.name) or self.metrics.get('exclusive',False),len(self.records))

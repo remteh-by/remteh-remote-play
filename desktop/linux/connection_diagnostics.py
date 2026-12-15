@@ -30,3 +30,32 @@ def summarize(*,host_configured,paired,probe_state,probe_age,engine_present,deco
         'Устройство ввода или захват обнаружены; доставку нажатий проверьте в сеансе.' if input_present else 'Подключите геймпад или явно включите захват клавиатуры и мыши.')
     allowed={'smooth','balanced','rescue','sharp','sharp30'}
     return {'schema':1,'scope':'connection-observations','profile':profile if profile in allowed else 'unknown','checks':checks}
+
+
+# Keep troubleshooting exports independent of preferences and free-form input.
+_LABELS = {
+    'target': ('Console address', 'Адрес консоли'), 'pairing': ('Pairing', 'Сопряжение'),
+    'discovery': ('Console response', 'Ответ консоли'), 'engine': ('Engine', 'Движок'),
+    'decoder': ('Video frames', 'Видеокадры'), 'input': ('Input', 'Управление')
+}
+_STATES = {
+    'observed': ('Observed', 'Обнаружено'), 'missing': ('Missing', 'Отсутствует'),
+    'not-observed': ('No reply', 'Нет ответа'), 'not-measured': ('Unverified', 'Нет измерения')
+}
+
+def connection_brief(first, latest, ru=False):
+    """Return only predefined labels and observations, never host, IDs or registration."""
+    def statuses(snapshot):
+        return {row['code']:row['status'] for row in snapshot['checks']
+                if row['code'] in _LABELS and row['status'] in _STATES}
+    before, now = statuses(first), statuses(latest)
+    lang = 1 if ru else 0
+    lines = ['Deckivo · '+('Состояние соединения' if ru else 'Connection status')]
+    for code, names in _LABELS.items():
+        state = now.get(code, 'not-measured')
+        original = before.get(code, 'not-measured')
+        value = _STATES[state][lang]
+        if original != state:
+            value = _STATES[original][lang]+' → '+value
+        lines.append(names[lang]+' · '+value)
+    return '\n'.join(lines)

@@ -5,7 +5,7 @@ import sys
 import re
 from dataclasses import dataclass
 
-VERSION = '0.8.13'
+VERSION = '0.9.0'
 
 
 @dataclass(frozen=True)
